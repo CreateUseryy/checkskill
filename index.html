@@ -59,7 +59,7 @@ input[type=color]{width:44px;height:30px;padding:0;border:1px solid var(--bd);bo
     <label><input id="colchk" type="checkbox" checked> 색 알림</label>
     <label><input id="potchk" type="checkbox" checked> 물약 알림</label>
     <label><input id="lchk" type="checkbox" checked> 체크</label>
-    <label><input id="ychk" type="checkbox" checked> 정밀 확인(AI 모델)</label>
+    <label><input id="ychk" type="checkbox" checked> 정밀</label>
   </div>
   <div class="row">
     <button id="mRegion" class="ghost on">영역 지정</button>
@@ -86,7 +86,7 @@ input[type=color]{width:44px;height:30px;padding:0;border:1px solid var(--bd);bo
   <div class="hint" id="yst"></div>
   <div class="row" id="mine"></div>
   <canvas id="cv" width="480" height="270"></canvas>
-  <p class="hint">영역 지정 모드: 드래그하면 감지 영역(노란 박스)이 정해져요. 색 선택 모드: 클릭한 지점의 색이 감지 색이 됩니다(Shift+클릭은 어느 모드에서나 색 선택).  물약 알림: 재획비·소재비 이미지 4개(아이콘 전체, 숫자 부분 제외) 중 하나라도 보이면 정상이고, 하나도 5초 이상 안 보이면 알려줘요(5초마다 검사, 사라진 뒤 알림은 1회만). 물약 검사는 기본으로 화면 우측 상단(1/4)만 보고, ‘물약 영역 지정’ 후 드래그하면 바꿀 수 있어요(청록색 점선 박스). 다른 컴퓨터라서 아이콘 크기가 달라도 70~150% 배율을 자동으로 찾아요. 그래도 안 잡히면 ‘내 아이콘 추가’를 누르고 화면에 보이는 물약 아이콘의 숫자 없는 부분을 드래그해서 등록하세요(내가 등록한 아이콘은 이 브라우저에 저장돼요). 체크: 예고 안내문(이미지 2종)이 화면 우측 하단의 오른쪽(주황색 점선 박스)에 보이면 1회 알려줘요. 사라진 뒤 8초가 지나야 다시 알려요. 또 화면 어디서든 반투명하게 뜨는 기울어진 안내문(글자색 금색)은 글자 조각이 모여 있는 곳을 찾아서 알려줘요(2초마다 검사, 같은 곳에서 3번 연속 보이면 알림). ‘정밀 확인(AI 모델)’을 켜면 공개 모델(jaeyoon492/lie-detect-yolo)로 안내문인지 한 번 더 확인해요(처음 한 번 약 100MB를 받고, 컴퓨터가 느리면 확인 간격이 자동으로 늘어나요).</p>
+  
 </section>
 
 <section class="card"><h2>기록</h2><ul id="log"></ul></section>
@@ -702,11 +702,11 @@ function fireB(msg) { gArmed = false; notify(msg, 'l') }
 function yoloStatus() {
   const el = $('yst'); if (!el) return;
   if (!$('ychk').checked) { el.textContent = ''; return }
-  if (yFail) { el.textContent = 'AI 확인 사용 불가: ' + yFail + ' (금색 글자 감지만 써요)'; return }
+  if (yFail) { el.textContent = '정밀 사용 불가: ' + yFail + ' (금색 글자 감지만 써요)'; return }
   if (!yw) { el.textContent = ''; return }
-  if (!yReady) { el.textContent = `AI 모델 준비 중 ${Math.round(yProg * 100)}% (처음 한 번만 받아요, 약 100MB)`; return }
+  if (!yReady) { el.textContent = `정밀 준비 중 ${Math.round(yProg * 100)}% (처음 한 번만 받아요, 약 100MB)`; return }
   const ev = yEvery(), recent = yDet && Date.now() - yDet.at < 30000 ? ` · 최근 감지 ${Math.round(yDet.s * 100)}%` : '';
-  el.textContent = `AI 확인 대기 중 · ` + (yMs ? `한 번에 ${(yMs / 1000).toFixed(1)}초` : '첫 확인 전') + (ev === Infinity ? ' · 느린 컴퓨터라 후보가 보일 때만 확인' : ` · ${Math.round(ev / 1000)}초마다`) + recent;
+  el.textContent = `정밀 대기 중 · ` + (yMs ? `한 번에 ${(yMs / 1000).toFixed(1)}초` : '첫 확인 전') + (ev === Infinity ? ' · 느린 컴퓨터라 후보가 보일 때만 확인' : ` · ${Math.round(ev / 1000)}초마다`) + recent;
 }
 function yoloEnsure() {
   if (yw || yFail) return;
@@ -731,7 +731,7 @@ function yoloJudge(dets, now) {
   const strong = best && best.s >= .70, weak = best && best.s >= .55;
   const agree = weak && (gPos || yPrev);   // 중간 확신도는 금색 글자 후보가 같이 보이거나 직전에도 보였을 때만 인정
   yPrev = !!weak;
-  if ((strong || agree) && gArmed) fireB(`체크 감지 (AI 확인 ${Math.round(best.s * 100)}%)`);
+  if ((strong || agree) && gArmed) fireB(`체크 감지 (정밀 ${Math.round(best.s * 100)}%)`);
 }
 function yoloRun(now) {
   const vw = vid.videoWidth, vh = vid.videoHeight, r = Math.min(640 / vw, 640 / vh), nw = Math.round(vw * r), nh = Math.round(vh * r), left = Math.floor((640 - nw) / 2), top = Math.floor((640 - nh) / 2);
