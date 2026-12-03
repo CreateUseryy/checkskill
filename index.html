@@ -445,6 +445,10 @@ function scan() {
     if (!any && (!tpls.some(t => t.locked) || now - lastWide >= 20000)) {   // 배율이 안 맞을 수 있으니 다른 배율도 검사 (처음엔 매번, 이후엔 20초마다)
       lastWide = now; tpls.forEach(t => { if (findAny(L, rw, rh, t, SCALES.filter(s => s !== t.sc))) any = true });
     }
+    if (!any && lastSeen && now - lastSeen.t < 120000) {   // 깜빡임·숫자 겹침 등으로 아이콘이 흐려진 경우: 기준을 낮춰(72%) 한 번 더 확인
+      const old = tset.ncc; tset.ncc = 0.72;
+      try { tpls.forEach(t => { if (findAny(L, rw, rh, t, [t.sc])) any = true }) } finally { tset.ncc = old }
+    }
     const ft = tpls.find(t => t.pos); if (ft) tpls.forEach(t => { if (!t.pos) t.sc = ft.sc });   // UI 배율은 모두 같으니 공유
     $('potst').textContent = ft ? '물약 인식 ✔ ' + tpls.filter(t => t.pos).map(t => `${t.name} 일치도 ${(t.sco * 100).toFixed(0)}%`).join(', ') + ` · 아이콘 배율 ${Math.round(ft.sc * 100)}%` : '물약 인식 ✘ 안 보임' + (missSince ? ` (${Math.round((now - missSince) / 1000)}초째)` : '');
     if (any) { missSince = 0; potNext = 0; missCnt = 0; const f = tpls.find(t => t.pos); lastSeen = { t: now, name: f.name, s: f.sco } }   // 하나라도 보이면 정상
