@@ -195,6 +195,24 @@ $('file').onchange = e => {
 let col = load('col', [219, 103, 252]), TOL = load('tol', 25), MINPX = load('minpx', 1), mode = 'region';
 let stream, loop, drag = null, dragNow = null, mp = null, colHits = 0, colCool = 0;
 let missCnt = 0, lastSeen = null, lreg = load('lreg', { x: .75, y: .5, w: .25, h: .5 }), ltpls = [], lastLie = 0, lieN = 0, lieHits = 0, lieSeenAt = 0, lieArmed = true;
+let potSnap = null;
+function snapTake(L, W, H, v, x, y, now) {   // 아이콘이 또렷하게 보일 때 그 모습을 기억해 둠
+  const n = v.n, lum = new Float32Array(n); let m = 0;
+  for (let k = 0; k < n; k++) { lum[k] = L[(y + v.oy[k]) * W + x + v.ox[k]]; m += lum[k] }
+  m /= n; let nn = 0; for (let k = 0; k < n; k++) { lum[k] -= m; nn += lum[k] * lum[k] }
+  potSnap = { W, H, x, y, v, lum, norm: Math.sqrt(nn), t: now };
+}
+function snapMatch(L, W, H) {   // 기억해 둔 모습과 같은 자리(±2px)를 비교 → 같은 아이콘이 흐려진 건지 확인
+  const s = potSnap, v = s.v, n = v.n; if (s.norm < 50) return 0;
+  let best = 0;
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    const x = s.x + dx, y = s.y + dy; if (x < 0 || y < 0 || x + v.w > W || y + v.h > H) continue;
+    let m = 0; for (let k = 0; k < n; k++) m += L[(y + v.oy[k]) * W + x + v.ox[k]]; m /= n;
+    let num = 0, dd = 0; for (let k = 0; k < n; k++) { const d = L[(y + v.oy[k]) * W + x + v.ox[k]] - m; num += d * s.lum[k]; dd += d * d }
+    const sc = num / (Math.sqrt(dd) * s.norm + 1e-9); if (sc > best) best = sc;
+  }
+  return best;
+}
 let tpls = [], potNext = 0, missSince = 0, lastPot = 0, potOff = { x: 0, y: 0 };
 let preg = load('preg', { x: .5, y: 0, w: .5, h: .5 });   // 물약 검사 영역 (기본: 우측 상단 1/4)
 let reg = load('reg', { x: 0, y: 0, w: 1, h: 1 });
@@ -337,7 +355,7 @@ $('lchk').checked = chk.lie !== false;
 $('ychk').checked = chk.yolo !== false;
 $('ychk').onchange = () => { chk.yolo = $('ychk').checked; save('chk', chk); yPrev = false; if (!$('ychk').checked && yw) { yw.terminate(); yw = null; yReady = false; yBusy = false } yoloStatus() };
 $('lchk').onchange = () => { chk.lie = $('lchk').checked; save('chk', chk); lastLie = 0; lieHits = 0; gHits = 0; gPos = null; $('gst').textContent = ''; ltpls.forEach(t => t.pos = null); drawPreview() };
-$('potchk').onchange = () => { chk.pot = $('potchk').checked; save('chk', chk); potNext = 0; missSince = 0; lastPot = 0; tpls.forEach(t => t.pos = null); drawPreview() };
+$('potchk').onchange = () => { chk.pot = $('potchk').checked; save('chk', chk); potNext = 0; missSince = 0; lastPot = 0; potSnap = null; tpls.forEach(t => t.pos = null); drawPreview() };
 
 /* 영역 숫자 입력 (실제 화면 픽셀 기준) */
 const F = ['rx', 'ry', 'rw', 'rh'];
@@ -384,7 +402,7 @@ async function startShare() {
   catch { return log('화면 공유가 취소되었거나 사용할 수 없습니다 (https 또는 localhost 필요)') }
   vid.srcObject = stream; await vid.play(); syncFields();
   stream.getVideoTracks()[0].onended = stopShare;
-  potNext = 0; missSince = 0; lastPot = 0; tpls.forEach(t => t.pos = null);
+  potNext = 0; missSince = 0; lastPot = 0; potSnap = null; tpls.forEach(t => t.pos = null);
   $('share').textContent = '공유 중지'; loop = startTicker(scan, 500); keepAwake(); log('화면 감지 시작');
   cv.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
@@ -445,13 +463,14 @@ function scan() {
     if (!any && (!tpls.some(t => t.locked) || now - lastWide >= 20000)) {   // 배율이 안 맞을 수 있으니 다른 배율도 검사 (처음엔 매번, 이후엔 20초마다)
       lastWide = now; tpls.forEach(t => { if (findAny(L, rw, rh, t, SCALES.filter(s => s !== t.sc))) any = true });
     }
-    if (!any && lastSeen && now - lastSeen.t < 120000) {   // 깜빡임·숫자 겹침 등으로 아이콘이 흐려진 경우: 기준을 낮춰(72%) 한 번 더 확인
-      const old = tset.ncc; tset.ncc = 0.72;
-      try { tpls.forEach(t => { if (findAny(L, rw, rh, t, [t.sc])) any = true }) } finally { tset.ncc = old }
+    let dimHit = 0;
+    if (!any && potSnap && potSnap.W === rw && potSnap.H === rh && now - potSnap.t < 120000) {   // 깜빡임·숫자로 흐려진 경우: 방금까지 보이던 그 아이콘과 같은 자리·같은 모양인지만 확인 (다른 아이콘이 들어오면 거절)
+      dimHit = snapMatch(L, rw, rh);
+      if (dimHit >= 0.88) any = true; else dimHit = 0;
     }
     const ft = tpls.find(t => t.pos); if (ft) tpls.forEach(t => { if (!t.pos) t.sc = ft.sc });   // UI 배율은 모두 같으니 공유
     $('potst').textContent = ft ? '물약 인식 ✔ ' + tpls.filter(t => t.pos).map(t => `${t.name} 일치도 ${(t.sco * 100).toFixed(0)}%`).join(', ') + ` · 아이콘 배율 ${Math.round(ft.sc * 100)}%` : '물약 인식 ✘ 안 보임' + (missSince ? ` (${Math.round((now - missSince) / 1000)}초째)` : '');
-    if (any) { missSince = 0; potNext = 0; missCnt = 0; const f = tpls.find(t => t.pos); lastSeen = { t: now, name: f.name, s: f.sco } }   // 하나라도 보이면 정상
+    if (any) { missSince = 0; potNext = 0; missCnt = 0; const f = tpls.find(t => t.pos); if (f) { lastSeen = { t: now, name: f.name, s: f.sco }; snapTake(L, rw, rh, variant(f, f.sc), f.pos.x, f.pos.y, now) } else if (dimHit) $('potst').textContent = `물약 인식 ✔ (흐려진 상태 · 직전 모습과 ${(dimHit * 100).toFixed(0)}% 일치)` }   // 하나라도 보이면 정상
     else {   // 못 찾으면 1.5초 간격으로 다시 확인 → 연속 4번 못 찾을 때만 알림 (순간적인 화면 깜빡임 무시)
       if (!missSince) missSince = now;
       missCnt++;
